@@ -6,7 +6,9 @@ Machine: 4-core Xeon VM (AVX-512), 15 GB RAM, gcc 13, Lean 4.33.0.
 ## Headline
 
 * Contiguous verification by the C program: every even n with
-  4 ≤ n ≤ **3,100,000,000,000** (climb in progress), in 0.3 h of wall time (`runs/ledger.json`).
+  4 ≤ n ≤ **10^13**: 4 999 999 999 999 evens in 59 minutes of verifier wall
+  time on 4 cores (`runs/ledger.json`, 100 chunks of 10^11). Largest minimal
+  p: 3917, first at n = 8 342 945 544 436.
 * Kernel-checked in Lean: every even n ≤ 10^6. With `native_decide`: ≤ 10^7.
 * Not proved: the conjecture. Nor is anything above the stated bounds.
 
@@ -38,14 +40,18 @@ about 1.3·10^9 evens/s (2.7·10^9 integers/s).
 2. **Independent algorithm**: `mr` mode (Miller–Rabin, no sieve) agrees
    exactly with `sieve` mode on a random 200 000-even window of every chunk
    in the ledger, and on fixed windows near 10^9 and 2^32 in the tests.
-3. **π(x)**: cumulative prime counts equal π(10^k) for k = 6 … 12
-   (37 607 912 018 at 10^12).
-4. **Published records of minimal partitions**: the 43 records found up to
-   10^12 begin 6, 12, 30, 98, 220, 308, 556, 992, … and end
-   244 885 595 672 (p = 3163), 599 533 546 358 (p = 3457), consistent with
-   OEIS A025018/A025019. oeis.org is not reachable from this environment,
-   so this was compared with values quoted from the table, not with a
-   downloaded copy.
+3. **π(x)**: cumulative prime counts equal π(10^k) for k = 6 … 13
+   (37 607 912 018 at 10^12, 346 065 536 839 at 10^13).
+4. **Published records of minimal partitions**: 48 records up to 10^13 (counting n = 4).
+   The first 43 (6, 12, 30, 98, 220, 308, 556, 992, … , 244 885 595 672 with
+   p = 3163, 599 533 546 358 with p = 3457) agree with OEIS A025018/A025019
+   as quoted by sources found by search, including an independent census that
+   matched the table exactly below 2^38. 3 132 059 294 006 (p = 3463) appears
+   in the record table of Richstein, *Math. Comp.* 70 (2001). The last four
+   (3 620 821 173 302 / 3529, 4 438 327 672 994 / 3613,
+   5 320 503 815 888 / 3769, 8 342 945 544 436 / 3917) could not be
+   confirmed: oeis.org and ams.org are not reachable from this environment.
+   No table was downloaded and compared mechanically.
 5. **Far beyond our bound**: `mr` mode gives minimal p = 9781 for
    n = 3 325 581 707 333 960 528, the largest minimal partition below
    4·10^18 reported by Oliveira e Silva et al.
