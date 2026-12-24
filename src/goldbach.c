@@ -311,7 +311,10 @@ static void apply_pattern(u64 *sv, i64 J0, u64 nwords, const pattern *pt, int fi
 }
 
 /* L1-sized block for crossing off small primes */
-#define BLOCK_BITS ((u64)1 << 18)
+#ifndef BLOCK_LOG2
+#define BLOCK_LOG2 18
+#endif
+#define BLOCK_BITS ((u64)1 << BLOCK_LOG2)
 
 typedef struct {
     u64 *nxt;   /* per-prime next offset, sieve scratch */
