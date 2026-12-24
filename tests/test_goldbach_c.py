@@ -65,7 +65,7 @@ class Reference:
             if p > run_max:
                 run_max = p
                 recs.append([n, p])
-        primes = sum(self.s[lo + 1:hi + 1])
+        primes = sum(self.s[lo - 1:hi + 1])  # primes in (lo-2, hi]
         return dict(sum_min_p=total, max_min_p=best, max_min_p_first_n=best_n,
                     hist_min_p=hist, records=recs, primes=primes,
                     evens=(hi - lo) // 2 + 1)
@@ -96,7 +96,7 @@ class TestGoldbachC(unittest.TestCase):
         self.assertEqual(got["max_min_p_first_n"], want["max_min_p_first_n"], ctx)
         self.assertEqual(got["hist_min_p"], want["hist_min_p"], ctx)
         if mode == "sieve":
-            self.assertEqual(got["primes_in_(lo,hi]"], want["primes"], ctx)
+            self.assertEqual(got["primes_in_(lo-2,hi]"], want["primes"], ctx)
         if got["records_complete"]:
             self.assertEqual(got["records"], want["records"], ctx)
         return got

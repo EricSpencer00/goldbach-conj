@@ -9,7 +9,7 @@
  *   - sum of minimal p            (checksum; both modes must agree)
  *   - histogram of minimal p      (both modes must agree)
  *   - records of minimal p        (must match published tables)
- *   - number of primes in (lo, hi] (sieve mode; compare with known pi(x))
+ *   - number of primes in (lo-2, hi] (sieve mode; compare with known pi(x))
  * If some n has no partition with p below the search limit, that is
  * reported loudly (it would be a counterexample candidate) and the exit
  * status is 2.
@@ -46,7 +46,7 @@ typedef unsigned __int128 u128;
 /* parameters                                                              */
 
 #ifndef SEG_LOG2
-#define SEG_LOG2 23 /* evens per segment = 2^23 (n span 2^24) */
+#define SEG_LOG2 22 /* evens per segment = 2^22 (n span 2^23) */
 #endif
 #define SEG_EVENS ((u64)1 << SEG_LOG2)
 #define SEG_WORDS (SEG_EVENS / 64)
@@ -153,7 +153,7 @@ typedef struct { u64 n, p; } pair;
 typedef struct {
     u64 evens;
     u64 sum_p;
-    u64 primes; /* sieve mode: primes in (lo, hi] */
+    u64 primes; /* sieve mode: primes in (lo-2, hi] */
     u64 max_p, max_n;
     u64 fallback; /* n that needed p > PMAX */
     u64 fail;     /* n with no partition found at all (!) */
@@ -242,24 +242,79 @@ static u64 g_seg0, g_nseg;
 static atomic_ullong g_next;
 static segrec *g_segrec;
 
-/* Pre-sieve pattern for 3,5,7,11,13 over odd indices j: period 15015. */
-#define PAT 15015u
-static u64 pat[PAT + 1];
+/* Pre-sieve patterns.  Each group of small primes gives a bit pattern over
+ * odd indices j with period prod(q): bit set iff 2j+1 is divisible by no q in
+ * the group.  The segment is the AND of all patterns; the primes themselves
+ * are restored afterwards.  Patterns are stored with 16 extra words that
+ * repeat the start, so unaligned reads may run past the period. */
+typedef struct { u64 period; u64 *w; } pattern;
+static const unsigned pat_groups[][4] = {
+    {3, 5, 7, 11}, {13, 17, 19}, {23, 29}, {31, 37}, {41, 43}, {47, 53}, {59, 61}, {67, 71},
+};
+#define NPAT (sizeof pat_groups / sizeof *pat_groups)
+static pattern pats[NPAT];
+static unsigned pat_maxq; /* largest pre-sieved prime */
+static size_t first_cross; /* index in bp of the first prime crossed off */
 
 static void make_pattern(void)
 {
-    static const unsigned q[] = {3, 5, 7, 11, 13};
-    for (u64 b = 0; b < 64 * (u64)PAT; b++) {
-        u64 m = 2 * (b % PAT) + 1; /* residue class of 2j+1 mod 15015*2 */
-        int comp = 0;
-        for (int t = 0; t < 5; t++)
-            if (m % q[t] == 0) comp = 1;
-        if (!comp) pat[b / 64] |= (u64)1 << (b % 64);
+    for (size_t g = 0; g < NPAT; g++) {
+        u64 P = 1;
+        for (int t = 0; t < 4 && pat_groups[g][t]; t++) P *= pat_groups[g][t];
+        pats[g].period = P;
+        pats[g].w = calloc(P + 16, sizeof(u64));
+        for (u64 b = 0; b < 64 * P; b++) {
+            u64 m = 2 * (b % P) + 1;
+            int comp = 0;
+            for (int t = 0; t < 4 && pat_groups[g][t]; t++) {
+                if (m % pat_groups[g][t] == 0) comp = 1;
+                if (pat_groups[g][t] > pat_maxq) pat_maxq = pat_groups[g][t];
+            }
+            if (!comp) pats[g].w[b / 64] |= (u64)1 << (b % 64);
+        }
+        for (int t = 0; t < 16; t++) pats[g].w[P + t] = pats[g].w[t];
     }
-    pat[PAT] = pat[0];
+    first_cross = 0;
+    while (bp[first_cross] <= pat_maxq) first_cross++;
 }
 
+/* sv[0..nwords) = (or &=) pattern g starting at odd index J0 */
+static void apply_pattern(u64 *sv, i64 J0, u64 nwords, const pattern *pt, int first)
+{
+    i64 r0 = J0 % (i64)pt->period;
+    if (r0 < 0) r0 += pt->period;
+    u64 pos = (u64)r0, wrap = 64 * pt->period;
+    for (u64 w = 0; w < nwords;) {
+        u64 len = pt->period - (pos >> 6);
+        if (len > nwords - w) len = nwords - w;
+        const unsigned char *src = (const unsigned char *)pt->w + (pos >> 3);
+        unsigned r = pos & 7;
+        u64 *dst = sv + w;
+        if (first)
+            for (u64 i = 0; i < len; i++) {
+                u64 a, b;
+                memcpy(&a, src + 8 * i, 8);
+                memcpy(&b, src + 8 * i + 8, 8);
+                dst[i] = (a >> r) | ((b << 1) << (63 - r));
+            }
+        else
+            for (u64 i = 0; i < len; i++) {
+                u64 a, b;
+                memcpy(&a, src + 8 * i, 8);
+                memcpy(&b, src + 8 * i + 8, 8);
+                dst[i] &= (a >> r) | ((b << 1) << (63 - r));
+            }
+        w += len;
+        pos += 64 * len;
+        if (pos >= wrap) pos -= wrap;
+    }
+}
+
+/* L1-sized block for crossing off small primes */
+#define BLOCK_BITS ((u64)1 << 18)
+
 typedef struct {
+    u64 *nxt;   /* per-prime next offset, sieve scratch */
     u64 *sv;    /* sieve words: HALO_WORDS + SEG_WORDS (+1 pad) */
     u64 *cov;   /* covered words */
     uint32_t *act; /* active word list */
@@ -283,47 +338,56 @@ static int cmp_pair(const void *a, const void *b)
     return (x->n > y->n) - (x->n < y->n);
 }
 
-/* Sieve odd numbers m = 2j+1 for j in [J0, J0 + nbits): bit b <-> j = J0 + b. */
-static void sieve_odd(u64 *sv, i64 J0, u64 nwords)
+/* Sieve odd numbers m = 2j+1 for j in [J0, J0 + nbits): bit b <-> j = J0 + b.
+ * nxt: scratch, one slot per base prime below BLOCK_BITS. */
+static void sieve_odd(u64 *sv, i64 J0, u64 nwords, u64 *nxt)
 {
     u64 nbits = nwords * 64;
-    /* pattern for 3..13 */
-    i64 r0 = J0 % (i64)PAT;
-    if (r0 < 0) r0 += PAT;
-    u64 off = (u64)r0; /* bit offset into pat */
-    u64 qw = off / 64, sh = off % 64;
-    for (u64 w = 0; w < nwords; w++) {
-        u64 a = pat[qw], b = pat[qw + 1];
-        sv[w] = sh ? (a >> sh) | (b << (64 - sh)) : a;
-        if (++qw == PAT) qw = 0;
-    }
-    /* m <= 1 is not prime; restore 3,5,7,11,13 themselves */
-    for (i64 j = J0; j < J0 + (i64)nbits && j <= 6; j++) {
+    for (size_t g = 0; g < NPAT; g++) apply_pattern(sv, J0, nwords, &pats[g], g == 0);
+    /* m <= 1 is not prime; restore the pre-sieved primes themselves */
+    for (i64 j = J0; j < J0 + (i64)nbits && j <= (i64)pat_maxq / 2; j++) {
         u64 b = (u64)(j - J0);
-        u64 m = 2 * (u64)(j < 0 ? 0 : j) + 1;
-        int prime = j > 0 && (m == 3 || m == 5 || m == 7 || m == 11 || m == 13);
-        if (j <= 0 || prime) {
-            if (prime) sv[b / 64] |= (u64)1 << (b % 64);
-            else sv[b / 64] &= ~((u64)1 << (b % 64));
-        }
+        if (j <= 0) { sv[b / 64] &= ~((u64)1 << (b % 64)); continue; }
+        u64 m = 2 * (u64)j + 1;
+        for (size_t i = 0; i < first_cross; i++)
+            if (bp[i] == m) sv[b / 64] |= (u64)1 << (b % 64);
     }
     i64 mlo = 2 * J0 + 1;
     i64 mhi = 2 * (J0 + (i64)nbits - 1) + 1;
     if (mhi < 3) return;
     u64 lim = isqrt64((u64)mhi);
-    for (size_t i = 6; i < nbp && bp[i] <= lim; i++) { /* bp[6] = 17 */
-        u64 q = bp[i];
-        u64 start;
-        u64 qq = q * q;
-        if (mlo <= (i64)qq) start = qq;
-        else {
-            u64 ml = (u64)mlo;
-            start = (ml + q - 1) / q * q;
-            if (!(start & 1)) start += q;
+    /* first index to cross for each prime */
+    size_t iend = first_cross;
+    while (iend < nbp && bp[iend] <= lim) iend++;
+    size_t ismall = first_cross;
+    while (ismall < iend && bp[ismall] < BLOCK_BITS) ismall++;
+#define FIRST_BIT(q, out)                                                 \
+    do {                                                                  \
+        u64 qq_ = (q) * (q), st_;                                         \
+        if (mlo <= (i64)qq_) st_ = qq_;                                   \
+        else {                                                            \
+            st_ = ((u64)mlo + (q) - 1) / (q) * (q);                       \
+            if (!(st_ & 1)) st_ += (q);                                   \
+        }                                                                 \
+        out = (st_ - 1) / 2 - (u64)J0; /* mod 2^64 if J0 < 0: fine */     \
+    } while (0)
+    for (size_t i = first_cross; i < ismall; i++) FIRST_BIT(bp[i], nxt[i]);
+    /* small primes: block by block, so the block stays in L1 */
+    for (u64 blo = 0; blo < nbits; blo += BLOCK_BITS) {
+        u64 bhi = blo + BLOCK_BITS < nbits ? blo + BLOCK_BITS : nbits;
+        for (size_t i = first_cross; i < ismall; i++) {
+            u64 q = bp[i], b = nxt[i];
+            for (; b < bhi; b += q) sv[b >> 6] &= ~((u64)1 << (b & 63));
+            nxt[i] = b;
         }
-        u64 b = (start - 1) / 2 - (u64)J0; /* J0 may be negative: arithmetic mod 2^64 is fine */
+    }
+    /* large primes: few hits each */
+    for (size_t i = ismall; i < iend; i++) {
+        u64 q = bp[i], b;
+        FIRST_BIT(q, b);
         for (; b < nbits; b += q) sv[b >> 6] &= ~((u64)1 << (b & 63));
     }
+#undef FIRST_BIT
 }
 
 static void do_segment(worker *w, u64 seg, u64 rec_floor)
@@ -334,7 +398,7 @@ static void do_segment(worker *w, u64 seg, u64 rec_floor)
 #ifdef PROFILE
     u64 t_a = __rdtsc();
 #endif
-    sieve_odd(w->sv, J0, nw);
+    sieve_odd(w->sv, J0, nw, w->nxt);
 #ifdef PROFILE
     u64 t_b = __rdtsc();
     atomic_fetch_add(&prof_sieve, t_b - t_a);
@@ -345,9 +409,11 @@ static void do_segment(worker *w, u64 seg, u64 rec_floor)
     u64 ka = K0 < g_klo ? g_klo : K0;
     u64 kb = K0 + SEG_EVENS - 1 > g_khi ? g_khi : K0 + SEG_EVENS - 1;
 
-    /* primes counted: odd m in [lo+1, hi-1] <-> j in [klo, khi-1] */
+    /* primes counted: those in (lo-2, hi], i.e. odd m in [lo-1, hi-1] <->
+     * j in [klo-1, khi-1].  Contiguous chunks then tile without gaps.
+     * j = klo-1 lies in the halo of the segment holding klo. */
     {
-        u64 ja = ka, jb = kb < g_khi ? kb : g_khi - 1; /* inclusive */
+        u64 ja = ka == g_klo ? g_klo - 1 : ka, jb = kb < g_khi ? kb : g_khi - 1; /* inclusive */
         if (jb >= ja && g_khi > 0) {
             for (u64 j = ja; j <= jb;) {
                 u64 b = j - (u64)J0;
@@ -517,6 +583,7 @@ static void worker_alloc(worker *w)
     memset(w->sv, 0, (HALO_WORDS + SEG_WORDS + 8) * 8);
     w->cov = aligned_alloc(64, (SEG_WORDS + 7) / 8 * 64);
     w->act = malloc(SEG_WORDS * sizeof(uint32_t));
+    w->nxt = malloc(nbp * sizeof(u64));
 }
 
 static void *sieve_thread(void *arg)
@@ -528,7 +595,7 @@ static void *sieve_thread(void *arg)
         if (s >= g_nseg) break;
         do_segment(w, g_seg0 + s, g_floor);
     }
-    free(w->sv); free(w->cov); free(w->act); free(w->late);
+    free(w->sv); free(w->cov); free(w->act); free(w->late); free(w->nxt);
     return NULL;
 }
 
@@ -692,7 +759,7 @@ int main(int argc, char **argv)
     printf("  \"needed_p_above_%u\": %" PRIu64 ",\n", PMAX, tot.fallback);
     printf("  \"sum_min_p\": %" PRIu64 ",\n", tot.sum_p);
     printf("  \"max_min_p\": %" PRIu64 ",\n  \"max_min_p_first_n\": %" PRIu64 ",\n", tot.max_p, tot.max_n);
-    if (!mr) printf("  \"primes_in_(lo,hi]\": %" PRIu64 ",\n", tot.primes);
+    if (!mr) printf("  \"primes_in_(lo-2,hi]\": %" PRIu64 ",\n", tot.primes);
     printf("  \"records_complete\": %s,\n", rec_ok ? "true" : "false");
     printf("  \"prior_max\": %" PRIu64 ",\n", prior);
     printf("  \"records_note\": \"n in [lo,hi] whose minimal p exceeds prior_max and every earlier n in [lo,hi]\",\n");
