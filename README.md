@@ -11,7 +11,7 @@ exactly that.
 |---|---|---|
 | Lean, kernel-checked | every even n ≤ 10^6 | `lean/Goldbach/Verified.lean` (`upTo_kernel`) |
 | Lean, `native_decide` | every even n ≤ 10^7 | same file (`upTo_native`), also trusts Lean's compiler |
-| C verifier, this repo | every even n ≤ **10^13** (10,000,000,000,000) | `runs/ledger.json`; evidence, not a formal proof |
+| C verifier, this repo | every even n ≤ **10^13** (10,000,000,000,000) | `runs/ledger.json`, run twice with two builds, results identical; evidence, not a formal proof |
 | published record | every even n ≤ 4·10^18 | Oliveira e Silva, Herzog, Pardi, *Math. Comp.* 83 (2014) |
 
 The record is far beyond what one 4-core machine can redo (it took many

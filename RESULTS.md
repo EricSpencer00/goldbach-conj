@@ -56,7 +56,8 @@ about 1.3·10^9 evens/s (2.7·10^9 integers/s).
 6. **Double check** (`climb.py --recheck`): every chunk re-run with a
    different segment size (2^20), block size (2^17) and thread count must
    reproduce the sum, histogram digest, maximum, records and prime count
-   exactly. (pending; runs after the climb)
+   exactly. Done for all 100 chunks to 10^13 (63 minutes): every one
+   identical (`recheck` field of each chunk in `runs/ledger.json`).
 
 ## Self-critique: what could still be wrong
 
