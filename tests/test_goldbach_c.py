@@ -17,9 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "src" / "goldbach.c"
 
 
-def build(tmp, seg_log2=None):
-    out = Path(tmp) / f"goldbach_{seg_log2 or 'default'}"
-    cmd = ["gcc", "-O2", "-Wall", "-Werror", "-o", str(out), str(SRC), "-lpthread", "-lm"]
+def build(tmp, seg_log2=None, extra=()):
+    out = Path(tmp) / f"goldbach_{seg_log2 or 'default'}{'_'.join(('',) + tuple(extra)).replace('-D', '')}"
+    cmd = ["gcc", "-O2", "-Wall", "-Werror", *extra, "-o", str(out), str(SRC), "-lpthread", "-lm"]
     if seg_log2:
         cmd.insert(1, f"-DSEG_LOG2={seg_log2}")
     subprocess.run(cmd, check=True)
@@ -77,6 +77,9 @@ class TestGoldbachC(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         cls.exe = build(cls.tmp.name)
         cls.tiny = build(cls.tmp.name, 7)
+        # tiny segments AND tiny sieve blocks: every prime >= 256 takes the
+        # large-prime path, whose offsets carry across consecutive segments
+        cls.carry = build(cls.tmp.name, 7, ("-DBLOCK_LOG2=8", "-DSEG_BATCH=5"))
         cls.ref = Reference(300_000)
 
     @classmethod
@@ -103,7 +106,7 @@ class TestGoldbachC(unittest.TestCase):
 
     def test_full_small_ranges(self):
         for hi in (4, 6, 8, 10, 100, 1000, 65536, 200_000):
-            for exe in (self.exe, self.tiny):
+            for exe in (self.exe, self.tiny, self.carry):
                 for mode in ("sieve", "mr"):
                     self.check(exe, mode, 4, hi)
 
@@ -116,7 +119,7 @@ class TestGoldbachC(unittest.TestCase):
         for _ in range(40):
             a = rng.randrange(4, 299_000) & ~1
             b = min(300_000, a + rng.randrange(0, 3000)) & ~1
-            for exe in (self.exe, self.tiny):
+            for exe in (self.exe, self.tiny, self.carry):
                 self.check(exe, "sieve", a, b)
             self.check(self.exe, "mr", a, b)
 
@@ -139,9 +142,12 @@ class TestGoldbachC(unittest.TestCase):
             _, b = run(self.exe, "mr", lo, hi)
             _, c = run(self.tiny, "sieve", lo, lo + 20_000)
             _, d = run(self.exe, "mr", lo, lo + 20_000)
+            _, e = run(self.carry, "sieve", lo, lo + 200_000)
+            _, f = run(self.exe, "mr", lo, lo + 200_000)
             for k in ("sum_min_p", "hist_min_p", "max_min_p", "max_min_p_first_n", "evens_verified"):
                 self.assertEqual(a[k], b[k], (lo, k))
                 self.assertEqual(c[k], d[k], (lo, k))
+                self.assertEqual(e[k], f[k], (lo, k))
 
 
 if __name__ == "__main__":

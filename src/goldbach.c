@@ -50,6 +50,9 @@ typedef unsigned __int128 u128;
 #endif
 #define SEG_EVENS ((u64)1 << SEG_LOG2)
 #define SEG_WORDS (SEG_EVENS / 64)
+#ifndef SEG_BATCH
+#define SEG_BATCH 32 /* consecutive segments per work item */
+#endif
 
 /* Partition primes p are searched up to PMAX inside the sieve. The largest
  * minimal p known below 4e18 is 9781, so 2^16 is a wide margin; beyond it
@@ -318,6 +321,9 @@ static void apply_pattern(u64 *sv, i64 J0, u64 nwords, const pattern *pt, int fi
 
 typedef struct {
     u64 *nxt;   /* per-prime next offset, sieve scratch */
+    u64 *nxtL;  /* large primes: offset in the next segment */
+    size_t nL;
+    int carry;  /* this segment directly follows the previous one sieved */
     u64 *sv;    /* sieve words: HALO_WORDS + SEG_WORDS (+1 pad) */
     u64 *cov;   /* covered words */
     uint32_t *act; /* active word list */
@@ -342,8 +348,12 @@ static int cmp_pair(const void *a, const void *b)
 }
 
 /* Sieve odd numbers m = 2j+1 for j in [J0, J0 + nbits): bit b <-> j = J0 + b.
- * nxt: scratch, one slot per base prime below BLOCK_BITS. */
-static void sieve_odd(u64 *sv, i64 J0, u64 nwords, u64 *nxt)
+ * nxt: scratch, one slot per base prime below BLOCK_BITS.
+ * nxtL/nL/carry: for primes >= BLOCK_BITS, the first multiple's offset in the
+ * NEXT segment (whose window starts SEG_EVENS bits later) is saved, so a run
+ * of consecutive segments needs no division per prime.  carry = 0 means the
+ * previous call was not the preceding segment; nL primes have saved offsets. */
+static void sieve_odd(u64 *sv, i64 J0, u64 nwords, u64 *nxt, u64 *nxtL, size_t *nL, int carry)
 {
     u64 nbits = nwords * 64;
     for (size_t g = 0; g < NPAT; g++) apply_pattern(sv, J0, nwords, &pats[g], g == 0);
@@ -385,11 +395,17 @@ static void sieve_odd(u64 *sv, i64 J0, u64 nwords, u64 *nxt)
         }
     }
     /* large primes: few hits each */
+    size_t ncarried = carry ? *nL : 0;
     for (size_t i = ismall; i < iend; i++) {
         u64 q = bp[i], b;
-        FIRST_BIT(q, b);
+        if (i < ncarried) b = nxtL[i];
+        else FIRST_BIT(q, b);
+        for (; b < SEG_EVENS; b += q) sv[b >> 6] &= ~((u64)1 << (b & 63));
+        nxtL[i] = b - SEG_EVENS; /* first multiple at or after the next window's start */
         for (; b < nbits; b += q) sv[b >> 6] &= ~((u64)1 << (b & 63));
     }
+    /* saved offsets are valid for indices [ismall, iend) */
+    *nL = iend;
 #undef FIRST_BIT
 }
 
@@ -401,7 +417,7 @@ static void do_segment(worker *w, u64 seg, u64 rec_floor)
 #ifdef PROFILE
     u64 t_a = __rdtsc();
 #endif
-    sieve_odd(w->sv, J0, nw, w->nxt);
+    sieve_odd(w->sv, J0, nw, w->nxt, w->nxtL, &w->nL, w->carry);
 #ifdef PROFILE
     u64 t_b = __rdtsc();
     atomic_fetch_add(&prof_sieve, t_b - t_a);
@@ -587,18 +603,28 @@ static void worker_alloc(worker *w)
     w->cov = aligned_alloc(64, (SEG_WORDS + 7) / 8 * 64);
     w->act = malloc(SEG_WORDS * sizeof(uint32_t));
     w->nxt = malloc(nbp * sizeof(u64));
+    w->nxtL = malloc(nbp * sizeof(u64));
+    w->nL = 0;
+    w->carry = 0;
 }
 
 static void *sieve_thread(void *arg)
 {
     worker *w = arg;
     if (!w->sv) worker_alloc(w);
+    /* Batches of consecutive segments, so large-prime offsets carry over.
+     * Segment 0 of the run is done by main() first. */
     for (;;) {
-        u64 s = atomic_fetch_add(&g_next, 1);
-        if (s >= g_nseg) break;
-        do_segment(w, g_seg0 + s, g_floor);
+        u64 b = atomic_fetch_add(&g_next, 1);
+        u64 s0 = 1 + b * SEG_BATCH;
+        if (s0 >= g_nseg) break;
+        u64 s1 = s0 + SEG_BATCH < g_nseg ? s0 + SEG_BATCH : g_nseg;
+        for (u64 s = s0; s < s1; s++) {
+            w->carry = s != s0;
+            do_segment(w, g_seg0 + s, g_floor);
+        }
     }
-    free(w->sv); free(w->cov); free(w->act); free(w->late); free(w->nxt);
+    free(w->sv); free(w->cov); free(w->act); free(w->late); free(w->nxt); free(w->nxtL);
     return NULL;
 }
 
@@ -722,7 +748,7 @@ int main(int argc, char **argv)
         worker_alloc(&ws[0]);
         do_segment(&ws[0], g_seg0, 0);
         g_floor = ws[0].st.max_p;
-        atomic_store(&g_next, 1);
+        atomic_store(&g_next, 0);
     }
     for (int i = 0; i < nth; i++) {
         pthread_create(&th[i], NULL, mr ? mr_thread : sieve_thread, &ws[i]);
