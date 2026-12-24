@@ -1,0 +1,5 @@
+name = "goldbach"
+defaultTargets = ["Goldbach"]
+
+[[lean_lib]]
+name = "Goldbach"
