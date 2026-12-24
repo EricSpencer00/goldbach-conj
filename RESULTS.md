@@ -42,16 +42,14 @@ about 1.3·10^9 evens/s (2.7·10^9 integers/s).
    in the ledger, and on fixed windows near 10^9 and 2^32 in the tests.
 3. **π(x)**: cumulative prime counts equal π(10^k) for k = 6 … 13
    (37 607 912 018 at 10^12, 346 065 536 839 at 10^13).
-4. **Published records of minimal partitions**: 48 records up to 10^13 (counting n = 4).
-   The first 43 (6, 12, 30, 98, 220, 308, 556, 992, … , 244 885 595 672 with
-   p = 3163, 599 533 546 358 with p = 3457) agree with OEIS A025018/A025019
-   as quoted by sources found by search, including an independent census that
-   matched the table exactly below 2^38. 3 132 059 294 006 (p = 3463) appears
-   in the record table of Richstein, *Math. Comp.* 70 (2001). The last four
-   (3 620 821 173 302 / 3529, 4 438 327 672 994 / 3613,
-   5 320 503 815 888 / 3769, 8 342 945 544 436 / 3917) could not be
-   confirmed: oeis.org and ams.org are not reachable from this environment.
-   No table was downloaded and compared mechanically.
+4. **Published records of minimal partitions**: the 48 records up to 10^13
+   (counting n = 4, from 4/2 to 8 342 945 544 436 with p = 3917) equal,
+   term by term, the first 48 terms of OEIS A025018 (n) and A025019 (p).
+   OEIS lists exactly 48 terms ≤ 10^13, so none is missing; its next term,
+   10 591 605 900 482 (p = 4003), is above our bound. Compared mechanically
+   against the b-files fetched 2026-12-23 (branch `data/oeis`, not part of this
+   change). OEIS data: The On-Line Encyclopedia of Integer Sequences,
+   https://oeis.org, CC BY-SA 4.0.
 5. **Far beyond our bound**: `mr` mode gives minimal p = 9781 for
    n = 3 325 581 707 333 960 528, the largest minimal partition below
    4·10^18 reported by Oliveira e Silva et al.
