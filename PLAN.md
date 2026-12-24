@@ -80,3 +80,38 @@ reachable from here):
 
 implement → measure (throughput, n/s) → self-critique (what could make
 this answer wrong?) → fix → repeat. The log is in `RESULTS.md`.
+
+## Does the 2026 proof of the Riemann Hypothesis settle Goldbach?
+
+No. That is a mathematical point, independent of how the RH proof is judged.
+
+*Status, from search results only.* On 20 Nov 2026 Levent Alpöge announced a
+Lean proof, found with Claude, of the Riemann Hypothesis and of GRH for
+Dirichlet L-functions. The Lean community reports certifying that it proves
+Mathlib's statement. The primary pages (Lean community blog, Wikipedia, the
+Waterloo page) are not reachable from this environment, so this repository
+has not checked them.
+
+*Why GRH is not enough.* Goldbach-type problems are attacked with the circle
+method: the number of ways to write n as p + q is an integral over the circle
+of S(α)², where S(α) = Σ_{p ≤ n} e(pα). The major arcs give the expected main
+term. The minor arcs must be shown to be smaller.
+
+* Three primes (weak Goldbach) has S(α)³. You can bound one factor by its
+  supremum and the other two by Parseval, which gives a bound for *every* n.
+  This is why Vinogradov (1937) and Helfgott (2013) could prove it, and why
+  Hardy–Littlewood already had it under GRH in 1923.
+* Two primes (strong Goldbach) has only S(α)². There is no spare factor: the
+  minor arcs can be controlled only *on average over n* (mean square). GRH
+  sharpens the major arcs and the averages, but cannot rule out a few bad n.
+
+What GRH does give is a small exceptional set. Hardy and Littlewood showed
+under GRH that at most O(X^{1/2+ε}) even n ≤ X fail. A 2026 preprint reports
+O(X^0.129), using the Lean RH/GRH proof as a theorem. "At most a few
+exceptions" is still not "no exceptions": none of these bounds gives an
+explicit X₀ beyond which there are none. If one did, the finite range below X₀
+would be exactly the kind of job this repository's verifier does. That is the
+only route by which computation could contribute to a full proof, and the
+missing piece is mathematics (the binary minor arcs, or the parity barrier in
+sieve methods), not more computing. Chen (every large even n is p + P₂, with
+P₂ having at most two prime factors) is as close as sieve methods have come.
