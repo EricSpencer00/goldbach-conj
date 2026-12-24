@@ -81,7 +81,17 @@ about 1.3·10^9 evens/s (2.7·10^9 integers/s).
 
 ## Spot windows at and beyond the 4·10^18 record (Miller–Rabin mode)
 
-(pending; runs after the climb)
+Outputs in `runs/spot/`. These are isolated windows checked by one method
+(deterministic Miller–Rabin); they do not extend any contiguous bound.
+
+| window | evens | largest minimal p (first n) | time |
+|---|---|---|---|
+| (4·10^18 − 2·10^8, 4·10^18] | 10^8 | 3583 (3 999 999 999 864 001 136) | 153 s |
+| (4·10^18, 4·10^18 + 2·10^8] | 10^8 | 4133 (4 000 000 000 169 717 704) | 142 s |
+| [2^63 − 2·10^7, 2^63 − 2] | 10^7 | 3229 (9 223 372 036 835 239 436) | 16 s |
+| n = 3 325 581 707 333 960 528 | 1 | 9781, the published maximum below 4·10^18 | 0.01 s |
+
+No counterexample candidates in any window.
 
 ## What would climb further
 

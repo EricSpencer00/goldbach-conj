@@ -1,0 +1,21 @@
+{
+  "mode": "mr",
+  "lo": 3325581707333960528,
+  "hi": 3325581707333960528,
+  "evens_expected": 1,
+  "evens_verified": 1,
+  "counterexample_candidates": 0,
+  "needed_p_above_65536": 0,
+  "sum_min_p": 9781,
+  "max_min_p": 9781,
+  "max_min_p_first_n": 3325581707333960528,
+  "records_complete": true,
+  "prior_max": 0,
+  "records_note": "n in [lo,hi] whose minimal p exceeds prior_max and every earlier n in [lo,hi]",
+  "records": [[3325581707333960528, 9781]],
+  "hist_digest": "4e3649a0e9378ac0",
+  "threads": 1,
+  "seconds": 0.012,
+  "evens_per_second": 80.5,
+  "verified": true
+}
